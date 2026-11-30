@@ -3486,8 +3486,9 @@ function bdAll(h){
 const BDENG={
  init(seed,P){
   const rf=mulberry32(seed),deck=tgShuf([...Array(52).keys()],rf),hands=[];
+  {const z=deck.indexOf(0),n=P*13;if(z>=n){const j=Math.floor(rf()*n);[deck[z],deck[j]]=[deck[j],deck[z]]}}
   for(let i=0;i<P;i++)hands.push(deck.slice(i*13,i*13+13).sort((a,b)=>a-b));
-  const all=[].concat(...hands),must=Math.min(...all);
+  const must=0;
   const cur=hands.findIndex(h=>h.includes(must));
   return{P,hands,cur,last:null,passes:0,first:true,must,win:-1,hist:[]};
  },
