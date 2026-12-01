@@ -573,11 +573,25 @@ body.in #chat{display:none}
     },25);
    }
    function cleanup(){
-    closed=true;clearTimeout(timer);clearTimeout(bt);
+    closed=true;clearTimeout(timer);clearTimeout(bt);clearInterval(hbT);
     try{conns.forEach(function(c){try{c.close()}catch(e){}})}catch(e){}
     try{up&&up.close()}catch(e){}
     try{peer&&peer.destroy()}catch(e){}
    }
+   var last=new Map(),hbT=setInterval(function(){
+    if(closed)return;
+    if(isHub){
+     var now=Date.now(),dead=[];
+     last.forEach(function(t,id){if(now-t>8000)dead.push(id)});
+     dead.forEach(function(id){last.delete(id);var c=conns.get(id);conns.delete(id);pm.delete(id);try{c&&c.close()}catch(e){}});
+     if(dead.length)notify();
+     bcastNow();
+    }else if(up&&up.open){
+     try{up.send({t:"k",id:me})}catch(e){}
+     if(lastHub&&Date.now()-lastHub>9000){lastHub=0;pm=new Map();notify()}
+    }
+   },2000),lastHub=0;
+   function bcastNow(){var o={};pm.forEach(function(p,id){o[id]=p});conns.forEach(function(c){try{c.send({t:"s",s:o})}catch(e){}})}
    var room={
     name:name,
     presence:async function(patch){
@@ -602,6 +616,7 @@ body.in #chat{display:none}
      var pid=null;
      c.on("data",function(m){
       if(!m||closed)return;
+      if(typeof m.id==="string")last.set(m.id,Date.now());
       if(m.t=="hi"||m.t=="p"){
        if(typeof m.id!=="string")return;
        pid=m.id;conns.set(pid,c);
@@ -634,6 +649,7 @@ body.in #chat{display:none}
      });
      c.on("data",function(m){
       if(!m||m.t!="s"||!m.s||closed)return;
+      lastHub=Date.now();
       pm=new Map(Object.keys(m.s).map(function(k){return[k,m.s[k]]}));
       notify();
      });
@@ -652,6 +668,7 @@ body.in #chat{display:none}
     });
    }
    asHub();
+   window.addEventListener("pagehide",function(){if(!closed)cleanup()});
   });
  }
  var roomNS={join:function(name){return mkRoom(name)}};
@@ -1269,6 +1286,15 @@ function nxInit(k,secId,hooks){
      const earlier=r.peers().filter(p=>!p.isMe&&p.presence&&p.presence.g==k&&p.presence.role=="g"&&(p.presence.ts<st.ts||(p.presence.ts==st.ts&&me&&p.peer<me.peer))).length>=(hooks.max||2)-1;
      if(earlier){x.leave();x.msg("這個房間已經滿了");return}
     }
+    {const cur={};x.others().forEach(p=>{cur[p.peer]=p.presence.nm||"對手"});
+     const kn=st.known||(st.known={});
+     const gone=Object.keys(kn).filter(id=>!(id in cur));
+     Object.keys(cur).forEach(id=>{kn[id]=cur[id]});
+     if(gone.length){
+      const nm=gone.map(id=>kn[id]).join("、");gone.forEach(id=>delete kn[id]);
+      x.msg("👋 "+nm+" 離開了房間");brbSet("nxl"+k,"👋 "+nm+" 離開了房間");
+      setTimeout(()=>brbSet("nxl"+k,""),4000);
+     }}
     hooks.onPeers(x);x.brbUi();
    });
    x.ui();
@@ -1705,7 +1731,7 @@ function rmPeers(x){
   if(gone.length){
    if(!R.gt){R.gt=Date.now();setTimeout(()=>{if(NX.rm.st)rmPeers(NX.rm)},1700)}
    if(Date.now()-R.gt>1500){
-    R.abort=true;R.busy=true;
+    R.abort=true;R.busy=true;if(x.st.host)x.pub({go:null});
     rMsg(gone.map(rNm).join("、")+" 離開了房間，本局中止"+(x.st.host?"，可按「新遊戲」重新開始":"，等房主重新開始"));
     rRender();return;
    }
@@ -3216,7 +3242,7 @@ function tgMake(cfg){
    if(gone.length){
     if(!T.gt){T.gt=Date.now();setTimeout(()=>{if(T.x.st)T.peers(T.x)},1700)}
     if(Date.now()-T.gt>1500){
-     T.abort=true;
+     T.abort=true;if(x.st.host)x.pub({go:null});
      T.say(gone.map(id=>T.nmc[id]||"有人").join("、")+" 離開了房間，本局中止"+(x.st.host?"，可按「新遊戲」重新開始":"，等房主重新開始"));
      cfg.render(T);return;
     }
