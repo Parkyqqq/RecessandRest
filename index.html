@@ -293,6 +293,8 @@ body.in #chat{display:none}
 #rc.turn::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,#ffffff2e 50%,transparent 65%);background-size:200% 100%;animation:rshim 2.2s linear infinite;pointer-events:none}
 .rtc{text-align:center;font-size:14px;min-height:22px;margin:2px 0 6px;animation:rtw 1.4s ease-in-out infinite}
 .rtc:empty{animation:none}
+.rtmr{text-align:center;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:#9a968a;min-height:20px;margin:-2px 0 6px}
+.rtmr.low{color:#e0705f}
 .rtc.me{color:#f0d78a}.rtc.op{color:#b4bff0}
 #rt{display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,auto);grid-auto-columns:minmax(0,1fr);column-gap:8px;align-items:start}
 @media (max-width:560px){#rt{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
@@ -413,6 +415,7 @@ body.in #chat{display:none}
 <div class="stat" style="justify-content:center;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" id="rbn">放到新組</button><button class="btn" id="rbb">收回手牌</button><button class="btn" id="rbc">取消選取</button><button class="btn" id="rbu">復原上一步</button><button class="btn" id="rbr">重置本回合</button></div>
 <div id="rr"></div>
 <div class="rtc" id="rtc"></div>
+<div id="rtmr" class="rtmr"></div>
 <div class="stat" style="justify-content:center;gap:8px;flex-direction:column;align-items:center;margin:10px 0 0"><div style="display:flex;gap:8px;justify-content:center"><button class="btn" id="rs1">依顏色排序</button><button class="btn" id="rs2">依數字排序</button></div><div style="display:flex;gap:8px;justify-content:center"><button class="btn" id="rbd">抽一張牌</button><button class="btn" id="rbe">完成回合</button></div></div>
 <div id="rwarn" hidden></div>
 <p class="msg" id="rinfo" style="margin-top:6px"></p>
@@ -1289,11 +1292,19 @@ function nxInit(k,secId,hooks){
     {const cur={};x.others().forEach(p=>{cur[p.peer]=p.presence.nm||"對手"});
      const kn=st.known||(st.known={});
      const gone=Object.keys(kn).filter(id=>!(id in cur));
-     Object.keys(cur).forEach(id=>{kn[id]=cur[id]});
+     const fresh=Object.keys(cur).filter(id=>!(id in kn));
+     if(fresh.length&&st.known0&&(st.role=="h"||Date.now()-st.ts>4000)){
+      const nj=fresh.map(id=>cur[id]).join("、");
+      x.msg("🔔 "+nj+" 加入了房間");brbSet("nxj"+k,"🔔 "+nj+" 加入了房間");
+      setTimeout(()=>brbSet("nxj"+k,""),3000);
+      setTimeout(()=>{if(x.st===st&&q(".mps").textContent.indexOf("🔔")==0)x.msg("")},6000);
+     }
+     Object.keys(cur).forEach(id=>{kn[id]=cur[id]});st.known0=1;
      if(gone.length){
       const nm=gone.map(id=>kn[id]).join("、");gone.forEach(id=>delete kn[id]);
       x.msg("👋 "+nm+" 離開了房間");brbSet("nxl"+k,"👋 "+nm+" 離開了房間");
       setTimeout(()=>brbSet("nxl"+k,""),4000);
+      setTimeout(()=>{if(x.st===st&&q(".mps").textContent.indexOf("👋")==0)x.msg("")},6000);
      }}
     hooks.onPeers(x);x.brbUi();
    });
@@ -1747,6 +1758,32 @@ function rmPeers(x){
  }
  rmStatus();
 }
+
+/* 拉密作答時間：每回合 2 分鐘，時間到自動抽牌 */
+const RLIM=120;
+const RTM={ref:null,key:"",start:0,last:0};
+setInterval(()=>{
+ const el=$("rtmr");if(!el||cur!=="rum")return;
+ const now=Date.now(),dt=now-(RTM.last||now);RTM.last=now;
+ const act=!R.won&&!R.abort&&(R.mp?(!!R.rk&&!!R.pl):true);
+ let who=-1;
+ if(act){if(R.mp)who=R.t%R.pl.length;else if(!R.busy)who=0}
+ if(who<0){el.textContent="";RTM.key="";return}
+ const key=(R.mp?"m"+R.rk+":"+R.t:"s"+R.turn+(R.busy?"b":"p"));
+ if(RTM.ref!==R||RTM.key!==key){RTM.ref=R;RTM.key=key;RTM.start=now}
+ const X=NX.rm;
+ const paused=bossSt||(R.mp&&X&&X.st&&(X.brb||X.others().some(p=>p.presence.br)));
+ if(paused){RTM.start+=dt;}
+ const left=Math.max(0,RLIM-Math.floor((now-RTM.start)/1000));
+ el.textContent="⏱ "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+(paused?"（暫停）":"");
+ el.className="rtmr"+(left<=20?" low":"");
+ const mine=R.mp?(R.pi>=0&&who===R.pi&&!R.busy):!R.busy;
+ if(left<=0&&mine&&!rLock()){
+  RTM.start=now;
+  rDraw();
+  const m=$("rmsg").textContent;rMsg("⏰ 時間到，已自動抽牌｜"+m);brbSet("rto","⏰ 時間到，已自動抽牌");setTimeout(()=>brbSet("rto",""),3000);
+ }
+},500);
 nxInit("rm","s-rum",{
  max:4,label:"多人",
  started(){return !!R.rk},
